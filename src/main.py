@@ -34,6 +34,7 @@ from curve.rpc import (
 from curve.sort import DEFAULT_SORT
 from curve.vecrv import CHAIN_ID as VECRV_CHAIN_ID
 from curve.vecrv import VeCrvContract
+from router.checkout import import_from_submodule
 from ui import AnyEvent, buttons, logos, routing, safe_update, status
 from ui import theme as themes
 from ui.assets import chad_mark, chain_name, curve_logo
@@ -55,6 +56,10 @@ from wallet import (
     is_browser,
 )
 from wallet.base import CHAIN_DISCONNECTED, RpcError
+
+# Before anything imports `erouter`, which nothing above does at import time:
+# a checkout runs the router from its submodule, not a browser build's copy.
+import_from_submodule()
 
 DEFAULT_CHAIN = "ethereum"
 #: Shown first in the picker; anything else the API reports is appended.

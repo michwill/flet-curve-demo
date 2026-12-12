@@ -75,15 +75,49 @@ dev = [
     # collection time -- so without it a plain `pytest` cannot even collect,
     # though those tests are deselected by the `flet_ui` marker. Pulls scipy.
     "scikit-image==0.26.0",
-    # tools/build_router.py --native shells out to it for the desktop
-    # extensions. Not needed for the browser, whose wasm the router's own
-    # scripts/build_wasm.sh builds. That needs a wasm-bindgen CLI, which has
-    # no PyPI wheel, so build_router.py cargo-installs the pinned one instead.
-    "maturin==1.16.0",
     # Both configured further down this file.
     "ruff==0.17.3",
     "mypy==2.4.1",
 ]
+# What the desktop app runs that the browser gets another way: the router, out
+# of `vendor/electric-router`. The browser loads one wasm module and a copy of
+# the package that `tools/build_router.py` puts in `src/`; the desktop imports
+# the package from the submodule and two CPython extensions built from its
+# crates. uv builds both crates on the first `uv run`, and again whenever their
+# sources change, so a clone needs no build step to start the desktop app.
+#
+# That rebuild is driven by the `cache-keys` in each crate's own
+# pyproject.toml. uv reads the keys there and ignores any set here; without
+# them it watches only the crate's pyproject.toml, and a submodule bump would
+# leave the old extension installed beside the new Python.
+#
+# No Rust toolchain? maturin's build backend fetches one on its own when it
+# finds no `cargo`.
+desktop = [
+    "electric-router",
+    "erouter-solve",
+    "erouter-evm",
+]
+
+[tool.uv]
+default-groups = ["dev", "desktop"]
+# The build backends for the three above. They are installed into each build's
+# own environment, which the lock does not cover, so they are pinned here
+# instead, under the same week-old rule as everything else in this file.
+# puccinialin is maturin's Rust installer and is only fetched when there is no
+# `cargo`.
+build-constraint-dependencies = [
+    "hatchling==1.33.0",
+    "maturin==1.16.0",
+    "puccinialin==0.1.14",
+]
+
+[tool.uv.sources]
+# Editable, so the Python half is the submodule's own files and is never stale.
+# The crates are compiled, so editable buys them nothing.
+electric-router = { path = "vendor/electric-router", editable = true }
+erouter-solve = { path = "vendor/electric-router/rust" }
+erouter-evm = { path = "vendor/electric-router/rust/evm" }
 
 [tool.flet]
 org = "com.example"
@@ -197,6 +231,11 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["curve", "router", "ui", "wallet", "tests"]
+# Another repo's package, wherever it is found. Left to detection, it read as
+# first-party whenever a browser build had copied it into `src/`, and as
+# third-party otherwise, so the import order ruff wanted hung on a gitignored
+# directory.
+known-third-party = ["erouter"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -232,9 +271,9 @@ disallow_untyped_defs = false
 # `msgpack` ships no marker either, and typeshed has no stubs for it.
 #
 # `erouter` is excluded above and so has no stubs to check against here;
-# `erouter_evm` and `erouter_solve` are compiled extensions built from
-# `vendor/electric-router/rust`, present only after
-# `tools/build_router.py --native`.
+# `erouter_evm` and `erouter_solve` are compiled extensions that uv builds
+# from `vendor/electric-router/rust` for the `desktop` group, and they ship
+# no stubs.
 module = [
     "flet_charts.*", "pyodide.*", "js", "fontTools.*", "flet_web",
     "erouter.*", "erouter_evm", "erouter_solve", "msgpack",

@@ -19,14 +19,17 @@ built by the submodule's own `scripts/build_wasm.sh`, which needs a rustup
 toolchain -- see `vendor/electric-router/rust/README.md`.  The wasm-bindgen
 CLI it also needs is cargo-installed here when PATH has the wrong one.
 
-A failed step does not stop the others: `--native` builds even when the wasm
-cannot, and the exit status reports every failure at the end.
+All three are for the **browser**.  A desktop app run from a checkout uses
+none of them.  It imports the package from the submodule, reads the data
+there, and loads CPython extensions that uv builds from the same crates (the
+`desktop` group in pyproject.toml), so all three always come from the same
+commit.  This script once built those extensions too (`--native`), but uv
+now owns them and would replace a hand-built pair on its next sync.
 
 Everything written here is gitignored: it is a build product, like
 `src/assets/curve/`.
 
     python tools/build_router.py            # package + data + wasm
-    python tools/build_router.py --native   # and the desktop extensions
 """
 
 from __future__ import annotations
@@ -71,7 +74,7 @@ WASM_FILES = ("erouter_wasm.js", "erouter_wasm_bg.wasm")
 
 
 class BuildError(Exception):
-    """A step that failed; `main` runs the rest before reporting it."""
+    """A step that failed, reported by `main` as the exit status."""
 
 
 def _use_source(path: Path) -> None:
@@ -227,37 +230,8 @@ def build_wasm(rebuild: bool) -> int:
     return size
 
 
-def build_native() -> None:
-    """The desktop extensions, into this checkout's venv.
-
-    The browser loads one wasm module; a desktop build loads two CPython
-    extensions built from the same crates.  Both are optional -- the pure
-    Python solver answers without `erouter_solve`, and only the EVM is a hard
-    requirement, so a missing `erouter_evm` is what the Swap tab checks for.
-    """
-    venv = ROOT / ".venv"
-    if not venv.exists():
-        raise BuildError(f"no venv at {venv}")
-    env = dict(os.environ)
-    env["VIRTUAL_ENV"] = str(venv)
-    # The venv's bin leads: maturin is a dev dependency, and running this
-    # script as `.venv/bin/python` does not put that directory on PATH.
-    env["PATH"] = (f"{venv}/bin:{Path.home()}/.cargo/bin:"
-                   f"{Path.home()}/.local/bin:" + env.get("PATH", ""))
-    for manifest in ("rust/Cargo.toml", "rust/evm/Cargo.toml"):
-        done = subprocess.run(
-            ["maturin", "develop", "--release", "-m", str(SOURCE / manifest)],
-            env=env, check=False, capture_output=True, text=True,
-        )
-        if done.returncode != 0:
-            raise BuildError(f"maturin failed for {manifest}:\n{done.stderr[-2000:]}")
-        print(f"  built {manifest}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", action="store_true",
-                        help="also build the desktop extensions into .venv")
     parser.add_argument("--rebuild-wasm", action="store_true",
                         help="rebuild the wasm module even if it is present")
     parser.add_argument("--source", type=Path, default=None,
@@ -274,21 +248,11 @@ def main() -> None:
     files, total = copy_data()
     print(f"  data:    {files} files, {total / 1e6:.1f} MB -> "
           f"{(ASSETS / 'data').relative_to(ROOT)}")
-    failures: list[str] = []
-    # Native first: the desktop build needs nothing from the browser's toolchain.
-    if args.native:
-        try:
-            build_native()
-        except BuildError as exc:
-            failures.append(str(exc))
     try:
         size = build_wasm(args.rebuild_wasm)
     except BuildError as exc:
-        failures.append(str(exc))
-    else:
-        print(f"  wasm:    {size / 1e6:.2f} MB -> {ASSETS.relative_to(ROOT)}")
-    if failures:
-        sys.exit("\n\n".join(failures))
+        sys.exit(str(exc))
+    print(f"  wasm:    {size / 1e6:.2f} MB -> {ASSETS.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

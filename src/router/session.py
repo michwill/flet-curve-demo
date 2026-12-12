@@ -19,11 +19,13 @@ from pathlib import Path
 from curve.http import ApiError
 
 from .backend import ASSET_DIR, Backend
+from .checkout import SUBMODULE
 from .rpc import RouterRpc
 
-#: Where the committed caches live once `tools/build_router.py` has copied
-#: them.  Under `src/assets/`, so `flet publish` serves them from the web root
-#: and a desktop build reads them off disk.
+#: Where the committed caches live, under whichever root holds them: the
+#: submodule in a checkout, or `src/assets/router` once `tools/build_router.py`
+#: has copied them there, which `flet publish` serves from the web root.  The
+#: two layouts are one layout, so either root serves.
 DATA_DIR = "data"
 
 
@@ -60,14 +62,19 @@ class LocalFiles:
 
 
 def data_source(assets_root: Path | None = None):
-    """Wherever the committed caches are on this platform."""
+    """Wherever the committed caches are on this platform.
+
+    On a desktop run from a checkout, the submodule's own: the same commit as
+    the package and the extensions (see `router.checkout`).
+    """
     if is_browser():
         from urllib.parse import urljoin
 
         import js
 
         return WebFiles(urljoin(js.location.href, ASSET_DIR + "/"))
-    root = assets_root or (Path(__file__).resolve().parents[1] / "assets" / ASSET_DIR)
+    root = assets_root or SUBMODULE or (
+        Path(__file__).resolve().parents[1] / "assets" / ASSET_DIR)
     return LocalFiles(root)
 
 

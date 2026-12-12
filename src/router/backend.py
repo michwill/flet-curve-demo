@@ -1,9 +1,10 @@
 """Loading the compiled half, whichever form this platform can take it in.
 
 Two forms of one Rust workspace.  A desktop build imports `erouter_evm` and
-`erouter_solve` as CPython extensions, built by `tools/build_router.py
---native`.  A browser cannot: a PyO3 wheel would have to match Pyodide's own
-Emscripten build *and* a pyo3 that targets its CPython, so the browser loads a
+`erouter_solve` as CPython extensions, which uv builds from the submodule's
+crates (the `desktop` group in pyproject.toml).  A browser cannot: a PyO3
+wheel would have to match Pyodide's own Emscripten build *and* a pyo3 that
+targets its CPython, so the browser loads a
 `wasm-bindgen` module instead and `erouter.wasm` registers it under those two
 names before anything imports them.
 
@@ -78,8 +79,9 @@ def _load_native() -> Backend:
         import erouter_evm
     except ImportError as exc:  # pragma: no cover - depends on the build
         raise BackendError(
-            "erouter_evm is not installed -- run "
-            "`python tools/build_router.py --native`"
+            "erouter_evm is not installed -- `uv sync` builds it from "
+            "vendor/electric-router (run `git submodule update --init` first "
+            "if that is empty)"
         ) from exc
     solver = "python"
     try:

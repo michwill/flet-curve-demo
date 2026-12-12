@@ -28,8 +28,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from curve import liquidity as L
 from erouter.core.keccak import keccak256
+
+from curve import liquidity as L
 
 #: A trade small enough to read as marginal, as a share of the balance.
 PROBE_SHARE = 1_000_000

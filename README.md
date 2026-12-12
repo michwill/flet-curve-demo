@@ -13,19 +13,33 @@ compiled to WebAssembly and run in the browser. See
 [The Swap tab](#the-swap-tab).
 
 ```bash
-git lfs install                      # once per user, before the submodules
-git submodule update --init          # curve-assets, and electric-router
-uv sync --locked                     # .venv from uv.lock; re-sync with --inexact, or lose --native's build
-sudo apt install cmake ninja-build clang libgtk-3-dev   # only for `pytest -m flet_ui`
-.venv/bin/python tools/build_assets.py   # compile the subset the app needs
-.venv/bin/python tools/build_router.py   # the router: package, caches, wasm
-.venv/bin/python tools/build_router.py --native   # and its desktop extensions
-.venv/bin/python tools/build_icons.py    # only when the mark changes: app icon + favicon
+python3 tools/prepare.py             # LFS, submodules, .venv + the router, coin icons
+uv run flet run                      # desktop -> Frame / qeth on 127.0.0.1:1248
 
-.venv/bin/flet run src/main.py        # desktop -> Frame / qeth on 127.0.0.1:1248
+.venv/bin/python tools/build_router.py   # browser only: the router's package, caches, wasm
 .venv/bin/flet publish --route-url-strategy hash   # browser -> ./dist (from the repo root)
 python tools/serve.py                # serve ./dist with caching off
+
+sudo apt install cmake ninja-build clang libgtk-3-dev   # only for `pytest -m flet_ui`
+.venv/bin/python tools/build_icons.py    # only when the mark changes: app icon + favicon
 ```
+
+`tools/prepare.py` is everything between a clone and a running desktop app,
+and is safe to rerun after a pull: it skips any step whose output is current.
+It needs git-lfs and uv on the machine, but not Rust: when there is no `cargo`,
+maturin's build backend fetches a toolchain for the router's crates.  The steps
+it runs are the ones this list used to spell out:
+
+1. `git lfs install`, once per user, if the filter is not configured yet;
+2. `git submodule update --init`, then `git lfs pull` in any submodule
+   checked out before the filter existed;
+3. `uv sync`, which also builds the router's desktop extensions (see
+   [What is compiled](#what-is-compiled-and-where-it-comes-from)); from then on
+   `uv run` rebuilds them by itself when the submodule moves;
+4. `tools/build_assets.py`, about a minute, and only when curve-assets or the
+   code that compiles it changed since the last run.  The record of that run
+   lives in the checkout's git directory, not in `src/assets`, since everything
+   there is published.  `--force-icons` rebuilds the icons anyway.
 
 `--route-url-strategy hash` is not optional and `pyproject.toml` cannot carry
 it — see [Routes live in the fragment](#routes-live-in-the-fragment). Without
@@ -33,13 +47,15 @@ it the build works on `tools/serve.py` and 404s every deep link on a gateway.
 `tools/publish_ipfs.py` passes it for you and refuses to upload a build that
 came out otherwise.
 
-**`git lfs install` comes first**, because the router's state caches are LFS
+**LFS is why the order matters**, because the router's state caches are LFS
 objects upstream -- the tree holds 132-byte pointers and the smudge filter
 materialises the 1.5 MB `ethereum.msgpack`. Without the filter configured,
-`git submodule update --init` writes the pointers themselves,
-`tools/build_router.py` copies them into the bundle, and the build reports
-`data: 46 files, 3.5 MB` success while every warm falls back to an empty cache
-and pays the round trips the cache exists to remove.
+`git submodule update --init` writes the pointers themselves, the desktop
+reads them, `tools/build_router.py` copies them into the bundle, and the build
+reports `data: 46 files, 3.5 MB` success while every warm falls back to an
+empty cache and pays the round trips the cache exists to remove.
+`tools/prepare.py` sets the filter up first, and pulls the objects into a
+submodule that a `git clone --recurse-submodules` checked out without it.
 
 The apt line is **only** for the UI suite. flet-cli hosts those tests in a
 Flutter *Linux desktop* app, so without a Linux toolchain `pytest -m flet_ui`
@@ -2641,10 +2657,21 @@ were already there.  Both builds get them: `_load_wasm` sets the same flag the
 desktop does.  What it bought is on the quote, 403 ms to 87, and what it cost
 is 335 kB more to fetch.
 
-    python tools/build_router.py            # package + data + wasm
-    python tools/build_router.py --native   # and the desktop extensions
+    python tools/build_router.py            # package + data + wasm, for the browser
 
-All three outputs are gitignored build products, like `src/assets/curve`.  The
+The desktop has no build step of its own.  The `desktop` dependency group in
+`pyproject.toml` installs `erouter` editable from the submodule and builds
+`erouter_evm` and `erouter_solve` from its crates, and a checkout reads the
+caches from the submodule too (`src/router/checkout.py`).  All three therefore
+come from one commit, and a clone runs on its first `uv run`.  uv rebuilds a
+crate when its sources change, going by the `cache-keys` in that crate's own
+`pyproject.toml`.  uv reads the keys from no other file.  Without them it
+would watch that one file, and a submodule bump would leave the old extension
+installed beside the new Python, which is the `module 'erouter_solve' has no
+attribute` failure.  A browser build's `src/erouter` is never imported on the
+desktop: the submodule leads `sys.path`.
+
+The script's three outputs are gitignored build products, like `src/assets/curve`.  The
 toolchain is user-local and needs no root; `vendor/electric-router/rust/README.md`
 has the four commands, but the wasm-bindgen download can be skipped.  The CLI
 must *equal* the crate's `=` pin and PyPI has no wheel for it, so
@@ -2652,11 +2679,6 @@ must *equal* the crate's `=` pin and PyPI has no wheel for it, so
 rebuilds the wasm reads the pin and, when the `wasm-bindgen` on the build
 script's PATH differs, runs `cargo install wasm-bindgen-cli --version =<pin>
 --locked` into `~/.cargo/bin`, which that PATH searches first.
-
-`--native` runs before the wasm and is not stopped by it, so a broken browser
-toolchain cannot leave a desktop build on stale extensions -- the
-`module 'erouter_solve' has no attribute` failure.  Every failed step is
-reported at the end, with a non-zero exit.
 
 ### Slippage is per leg, and it is not a number you type
 

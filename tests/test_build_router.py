@@ -1,4 +1,4 @@
-"""`tools/build_router.py`: the wasm-bindgen pin, and steps that fail alone."""
+"""`tools/build_router.py`: the wasm-bindgen pin, and how a failed step ends."""
 
 import sys
 
@@ -55,9 +55,8 @@ def test_shadowed_install_is_an_error(monkeypatch):
         build_router.ensure_wasm_bindgen({"PATH": ""})
 
 
-def test_native_builds_when_the_wasm_fails(monkeypatch):
-    built = []
-    monkeypatch.setattr(sys, "argv", ["build_router.py", "--native"])
+def test_a_wasm_failure_is_the_exit_status(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["build_router.py"])
     monkeypatch.setattr(build_router, "check_submodule", lambda: None)
     monkeypatch.setattr(build_router, "copy_package", lambda: 0)
     monkeypatch.setattr(build_router, "copy_data", lambda: (0, 0))
@@ -66,25 +65,5 @@ def test_native_builds_when_the_wasm_fails(monkeypatch):
         raise build_router.BuildError("wasm broke")
 
     monkeypatch.setattr(build_router, "build_wasm", wasm)
-    monkeypatch.setattr(build_router, "build_native", lambda: built.append(True))
     with pytest.raises(SystemExit, match="wasm broke"):
         build_router.main()
-    assert built == [True]
-
-
-def test_both_failures_are_reported(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["build_router.py", "--native"])
-    monkeypatch.setattr(build_router, "check_submodule", lambda: None)
-    monkeypatch.setattr(build_router, "copy_package", lambda: 0)
-    monkeypatch.setattr(build_router, "copy_data", lambda: (0, 0))
-
-    def fail(message):
-        def step(*args):
-            raise build_router.BuildError(message)
-        return step
-
-    monkeypatch.setattr(build_router, "build_wasm", fail("wasm broke"))
-    monkeypatch.setattr(build_router, "build_native", fail("maturin broke"))
-    with pytest.raises(SystemExit) as exc:
-        build_router.main()
-    assert "wasm broke" in str(exc.value) and "maturin broke" in str(exc.value)
